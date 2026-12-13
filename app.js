@@ -1,0 +1,457 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const SUPABASE_URL = 'https://vxnugwushtcuyqgxxqis.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_jgZ5VbpaUzOpASJ2BmQejw_Wpqb2zCV'; // publishable: safe in the browser
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const app = document.getElementById('app');
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const HEADS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+// ---------- helpers ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const localDate = (tz = TZ, d = new Date()) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const addDays = (day, n) => { const t = new Date(day + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const dow = (day) => (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7; // Monday = 0
+const pretty = (day, opts) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+const initial = (name) => esc((name || '?').trim().charAt(0).toUpperCase());
+const safeTz = (tz) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz; } catch { return 'UTC'; } };
+
+const ICON = {
+  check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>',
+  x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  flame: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#F2A65A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5 1 1.5 2 2 3 2-1-2-1-4 0-7z"/></svg>',
+  alert: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;margin-top:1px"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>',
+  send: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-3-6-7-2z"/></svg>',
+  link: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  today: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>',
+  cal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  people: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="3.5"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="17" cy="8" r="2.5"/><path d="M16 14c3 0 5 1.6 5 4"/></svg>',
+  chevron: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+};
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
+}
+
+// ---------- habit math ----------
+// done: Set of 'YYYY-MM-DD' for one habit. start: first day the habit counts.
+function dayState(day, today, start, done) {
+  if (done.has(day)) return 'done';
+  if (day > today) return 'future';
+  if (day === today) return 'today';
+  if (day < start) return 'before';
+  return 'miss';
+}
+function streakOf(done, today) {
+  let d = done.has(today) ? today : addDays(today, -1);
+  let n = 0;
+  while (done.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+function bestStreak(done) {
+  const days = [...done].sort();
+  let best = 0, run = 0, prev = null;
+  for (const d of days) { run = prev && addDays(prev, 1) === d ? run + 1 : 1; best = Math.max(best, run); prev = d; }
+  return best;
+}
+function monthRate(done, today, start) {
+  const first = today.slice(0, 8) + '01';
+  let total = 0, hit = 0;
+  for (let d = first < start ? start : first; d <= today; d = addDays(d, 1)) {
+    if (d === today && !done.has(d)) continue; // today isn't over yet
+    total++; if (done.has(d)) hit++;
+  }
+  return total ? Math.round((hit / total) * 100) : null;
+}
+
+// ---------- state ----------
+const S = { session: null, me: null, habits: [], checks: new Map(), watchers: [], watching: [], nudges: [], friend: null, friendHabit: null, calMonth: null, historyHabit: null };
+
+const doneSet = (habitId) => S.checks.get(habitId) ?? new Set();
+
+async function loadMine() {
+  const uid = S.session.user.id;
+  const since = addDays(localDate(), -400);
+  const [me, habits, checks, watchers, watching, nudges] = await Promise.all([
+    sb.from('profiles').select('*').eq('id', uid).single(),
+    sb.from('habits').select('*').eq('user_id', uid).eq('archived', false).order('created_at'),
+    sb.from('checkins').select('habit_id, day').eq('user_id', uid).gte('day', since).limit(5000),
+    sb.from('partnerships').select('id, partner_email, partner_id, alerts_enabled, alert_hour, partner:profiles!partnerships_partner_id_fkey(display_name)').eq('owner_id', uid).order('created_at'),
+    sb.from('partnerships').select('id, owner_id, owner:profiles!partnerships_owner_id_fkey(display_name, timezone)').eq('partner_id', uid),
+    sb.from('nudges').select('id, created_at, from:profiles!nudges_from_id_fkey(display_name)').eq('to_id', uid).eq('seen', false).order('created_at', { ascending: false }),
+  ]);
+  for (const r of [me, habits, checks, watchers, watching, nudges]) if (r.error) throw r.error;
+  S.me = me.data;
+  S.habits = habits.data;
+  S.checks = new Map();
+  for (const c of checks.data) { if (!S.checks.has(c.habit_id)) S.checks.set(c.habit_id, new Set()); S.checks.get(c.habit_id).add(c.day); }
+  S.watchers = watchers.data;
+  S.watching = watching.data;
+  S.nudges = nudges.data;
+  if (S.me.timezone !== TZ) { await sb.from('profiles').update({ timezone: TZ }).eq('id', uid); S.me.timezone = TZ; }
+}
+
+async function loadFriend(ownerId) {
+  const link = S.watching.find((w) => w.owner_id === ownerId);
+  if (!link) return null;
+  const tz = safeTz(link.owner?.timezone || 'UTC');
+  const since = addDays(localDate(tz), -400);
+  const [habits, checks] = await Promise.all([
+    sb.from('habits').select('id, name, created_at').eq('user_id', ownerId).order('created_at'),
+    sb.from('checkins').select('habit_id, day').eq('user_id', ownerId).gte('day', since).limit(5000),
+  ]);
+  if (habits.error) throw habits.error;
+  if (checks.error) throw checks.error;
+  const map = new Map();
+  for (const c of checks.data) { if (!map.has(c.habit_id)) map.set(c.habit_id, new Set()); map.get(c.habit_id).add(c.day); }
+  return { id: ownerId, name: link.owner?.display_name || 'Friend', tz, habits: habits.data, checks: map };
+}
+
+// ---------- rendering ----------
+function nav(active) {
+  const tab = (href, key, icon, label) => `<a href="${href}" class="${active === key ? 'on' : ''}" ${active === key ? 'aria-current="page"' : ''}>${icon}${label}</a>`;
+  return `<nav class="tabs" aria-label="Main"><div class="in">${tab('#/today', 'today', ICON.today, 'Today')}${tab('#/history', 'history', ICON.cal, 'History')}${tab('#/friends', 'friends', ICON.people, 'Friends')}</div></nav>`;
+}
+
+function calendar({ title, label, month, today, start, done, navigable }) {
+  const first = month + '-01';
+  const lastDay = addDays(addDays(first, 32).slice(0, 8) + '01', -1);
+  let cells = '';
+  for (let i = 0; i < dow(first); i++) cells += '<div></div>';
+  for (let d = first; d <= lastDay; d = addDays(d, 1)) {
+    const st = dayState(d, today, start, done);
+    cells += `<div class="day ${st}" aria-label="${pretty(d, { month: 'short', day: 'numeric' })}: ${st === 'miss' ? 'missed' : st}">${Number(d.slice(8))}</div>`;
+  }
+  const prev = addDays(first, -1).slice(0, 7);
+  const next = addDays(lastDay, 1).slice(0, 7);
+  return `<section class="cal" aria-label="${esc(title)}">
+    <div class="between" style="align-items:center">
+      ${navigable ? `<button class="iconbtn" data-act="cal" data-month="${prev}" aria-label="Previous month" style="transform:scaleX(-1)">${ICON.chevron}</button>` : ''}
+      <h2 class="grow" style="font-size:16px">${esc(title)}</h2>
+      <span class="small muted">${esc(label)}</span>
+      ${navigable && next <= today.slice(0, 7) ? `<button class="iconbtn" data-act="cal" data-month="${next}" aria-label="Next month">${ICON.chevron}</button>` : ''}
+    </div>
+    <div class="calgrid">${HEADS.map((h) => `<div class="hd" aria-hidden="true">${h}</div>`).join('')}${cells}</div>
+    <div class="legend"><span><i class="sw" style="background:var(--done)"></i>Done</span><span><i class="sw" style="border:2px solid var(--miss);background:var(--miss-bg)"></i>Missed</span><span><i class="sw" style="border:2px dashed var(--ink)"></i>Today</span></div>
+  </section>`;
+}
+
+function stats(done, today, start) {
+  const rate = monthRate(done, today, start);
+  return `<div class="stats">
+    <div class="stat"><b>${streakOf(done, today)}</b><span>Current streak</span></div>
+    <div class="stat"><b>${bestStreak(done)}</b><span>Best streak</span></div>
+    <div class="stat"><b>${rate === null ? '–' : rate + '%'}</b><span>This month</span></div>
+  </div>`;
+}
+
+const habitStart = (h, tz = TZ) => localDate(tz, new Date(h.created_at));
+
+function renderAuth(mode = 'in', error = '') {
+  const up = mode === 'up';
+  app.innerHTML = `<main class="page noNav" style="justify-content:center">
+    <div class="stack" style="gap:6px"><span class="display" style="font-size:18px;font-weight:700">Showup</span>
+      <h1>${up ? 'Create your account' : 'Welcome back'}</h1>
+      <p class="muted" style="margin:0;line-height:1.45">Track your habits, and let a friend see when you show up — and when you don't.</p></div>
+    <form id="auth" class="stack" style="gap:14px">
+      ${up ? '<label class="field">Your first name<input name="name" type="text" autocomplete="given-name" required maxlength="40"></label>' : ''}
+      <label class="field">Email<input name="email" type="email" autocomplete="email" required></label>
+      <label class="field">Password<input name="password" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" minlength="6" required></label>
+      ${error ? `<p class="err" role="alert" style="margin:0">${esc(error)}</p>` : ''}
+      <button class="btn primary" type="submit">${up ? 'Create account' : 'Sign in'}</button>
+    </form>
+    <p style="margin:0;text-align:center;font-size:14px">${up ? 'Have an account?' : 'New here?'} <button class="btn text" data-act="authmode" data-mode="${up ? 'in' : 'up'}">${up ? 'Sign in' : 'Create an account'}</button></p>
+  </main>`;
+  document.getElementById('auth').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    const email = String(f.get('email')).trim().toLowerCase();
+    const password = String(f.get('password'));
+    const res = up
+      ? await sb.auth.signUp({ email, password, options: { data: { display_name: String(f.get('name')).trim(), timezone: TZ } } })
+      : await sb.auth.signInWithPassword({ email, password });
+    if (res.error) return renderAuth(mode, res.error.message);
+    if (up && !res.data.session) return renderAuth('in', 'Account created. Check your email to confirm it, then sign in.');
+  };
+}
+
+function renderToday() {
+  const today = localDate();
+  const habits = S.habits;
+  const doneCount = habits.filter((h) => doneSet(h.id).has(today)).length;
+  const withStreaks = habits.map((h) => ({ h, s: streakOf(doneSet(h.id), today) }));
+  const top = withStreaks.sort((a, b) => b.s - a.s)[0];
+  const monday = addDays(today, -dow(today));
+  const week = top ? HEADS.map((lab, i) => {
+    const d = addDays(monday, i);
+    const st = dayState(d, today, habitStart(top.h), doneSet(top.h.id));
+    const inner = st === 'done' ? `<span style="color:#0E3B2B">${ICON.check}</span>` : st === 'miss' ? `<span style="color:var(--flame)">${ICON.x}</span>` : '';
+    return `<div class="d">${lab}<div class="cell ${st === 'before' ? 'future' : st}" aria-label="${pretty(d, { weekday: 'long' })}: ${st === 'miss' ? 'missed' : st}">${inner}</div></div>`;
+  }).join('') : '';
+
+  const nudge = S.nudges[0];
+  const watchers = S.watchers;
+  const watcherName = (w) => w.partner?.display_name || w.partner_email;
+
+  app.innerHTML = `<main class="page">
+    ${nudge ? `<div class="banner info" role="status">${ICON.send}<div class="grow"><strong>${esc(nudge.from?.display_name || 'Your partner')} sent you a nudge</strong><span class="small">${S.nudges.length > 1 ? `${S.nudges.length} nudges waiting. ` : ''}Time to show up.</span></div><button class="btn text" data-act="seen">Got it</button></div>` : ''}
+    <div class="between">
+      <div class="stack" style="gap:4px"><span class="small muted" style="font-weight:500">${pretty(today, { weekday: 'long', month: 'short', day: 'numeric' })}</span><h1>Today</h1></div>
+      ${habits.length ? `<span class="small muted" style="font-weight:600">${doneCount} of ${habits.length} done</span>` : ''}
+    </div>
+    ${top ? `<section class="dark" aria-label="Streak">
+      <div class="between" style="align-items:flex-start">
+        <div class="stack" style="gap:2px"><span class="sub">Longest active streak</span>
+          <div class="row" style="align-items:baseline;gap:8px"><span class="big">${top.s}</span><span style="font-size:16px;font-weight:500">${top.s === 1 ? 'day' : 'days'} · ${esc(top.h.name)}</span></div></div>
+        ${ICON.flame}
+      </div>
+      <div class="week">${week}</div>
+    </section>` : ''}
+    <section class="stack" aria-label="Your habits">
+      <h2>Your habits</h2>
+      ${habits.length ? '' : '<div class="empty">Add the first habit you want to show up for.</div>'}
+      ${habits.map((h) => {
+        const done = doneSet(h.id);
+        const isDone = done.has(today);
+        const s = streakOf(done, today);
+        const missedY = !done.has(addDays(today, -1)) && habitStart(h) <= addDays(today, -1);
+        const sub = s > 0 ? `${s}-day streak` : missedY ? 'Missed yesterday' : 'Start your streak today';
+        return `<div class="habit"><div class="grow stack" style="gap:3px"><span class="name">${esc(h.name)}</span><span class="small muted">Daily · ${sub}${h.shared ? '' : ' · private'}</span></div>
+          <button class="btn ${isDone ? 'done' : ''}" data-act="toggle" data-id="${h.id}" aria-pressed="${isDone}" ${isDone ? 'aria-label="Done. Tap to undo"' : ''}>${isDone ? ICON.check + 'Done' : 'Check in'}</button></div>`;
+      }).join('')}
+      <form id="addHabit" class="addrow"><label class="sr" for="newHabit">New habit</label><input id="newHabit" name="name" type="text" placeholder="Add a habit, e.g. Read 20 min" maxlength="60" required><button class="btn" type="submit">Add</button></form>
+    </section>
+    <div class="watch">
+      ${watchers.length ? `<div class="avatar">${initial(watcherName(watchers[0]))}</div>
+        <div class="grow stack" style="gap:2px"><span style="font-size:14px;font-weight:600">${esc(watchers.map(watcherName).join(', '))} ${watchers.length > 1 ? 'are' : 'is'} watching</span>
+        <span class="small" style="color:#4A4E55;font-size:12px">${watchers.some((w) => w.alerts_enabled) ? `Gets an email at ${hourLabel(watchers.find((w) => w.alerts_enabled).alert_hour)} if you miss a day` : 'Missed-day emails are off'}</span></div>`
+      : `<div class="grow stack" style="gap:2px"><span style="font-size:14px;font-weight:600">No one is watching yet</span><span class="small" style="color:#4A4E55;font-size:12px">Add a partner to keep you honest</span></div>`}
+      <a href="#/partners" style="font-size:14px;font-weight:600;padding:10px 4px">${watchers.length ? 'Manage' : 'Add'}</a>
+    </div>
+  </main>${nav('today')}`;
+
+  document.getElementById('addHabit').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = String(new FormData(e.target).get('name')).trim();
+    if (!name) return;
+    const { error } = await sb.from('habits').insert({ name });
+    if (error) return toast(error.message);
+    await refresh();
+  };
+}
+
+function hourLabel(h) { return h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} AM` : `${h - 12} PM`; }
+
+function renderHistory() {
+  const today = localDate();
+  if (!S.habits.length) {
+    app.innerHTML = `<main class="page"><h1>History</h1><div class="empty">Add a habit on the Today tab to see your history here.</div></main>${nav('history')}`;
+    return;
+  }
+  const h = S.habits.find((x) => x.id === S.historyHabit) || S.habits[0];
+  S.historyHabit = h.id;
+  const month = S.calMonth || today.slice(0, 7);
+  const done = doneSet(h.id);
+  app.innerHTML = `<main class="page">
+    <h1>History</h1>
+    <div class="chips" role="group" aria-label="Habit">${S.habits.map((x) => `<button class="chip ${x.id === h.id ? 'on' : ''}" data-act="histHabit" data-id="${x.id}" aria-pressed="${x.id === h.id}">${esc(x.name)}</button>`).join('')}</div>
+    ${calendar({ title: pretty(month + '-01', { month: 'long', year: 'numeric' }), label: h.name, month, today, start: habitStart(h), done, navigable: true })}
+    ${stats(done, today, habitStart(h))}
+    <div class="card stack" style="gap:12px">
+      <label class="check" style="border:none;padding:0;min-height:44px"><input type="checkbox" data-act="share" data-id="${h.id}" ${h.shared ? 'checked' : ''}>Partners can see this habit</label>
+      <button class="btn ghost" data-act="archive" data-id="${h.id}" style="height:44px">Remove habit</button>
+    </div>
+  </main>${nav('history')}`;
+}
+
+function renderFriends() {
+  const today = localDate();
+  app.innerHTML = `<main class="page">
+    <h1>Friends</h1>
+    <section class="stack" aria-label="People you watch">
+      <h2>You're watching</h2>
+      ${S.watching.length ? S.watching.map((w) => `<a class="list-item" href="#/friend/${w.owner_id}"><div class="avatar orange">${initial(w.owner?.display_name)}</div><div class="grow" style="font-weight:600">${esc(w.owner?.display_name || 'Friend')}</div>${ICON.chevron}</a>`).join('')
+        : '<div class="empty">When a friend adds you as their partner using this email address, they show up here.</div>'}
+    </section>
+    <section class="stack" aria-label="People watching you">
+      <h2>Watching you</h2>
+      ${S.watchers.length ? S.watchers.map((w) => `<div class="list-item"><div class="avatar">${initial(w.partner?.display_name || w.partner_email)}</div><div class="grow stack" style="gap:2px"><span style="font-weight:600">${esc(w.partner?.display_name || w.partner_email)}</span><span class="small muted">${w.partner_id ? 'Connected' : 'Invite sent · waiting for them to sign up'}</span></div></div>`).join('') : ''}
+      <a class="btn ghost" href="#/partners" style="text-decoration:none">Add a partner</a>
+    </section>
+    <section class="stack" aria-label="Account">
+      <h2>Account</h2>
+      <div class="list-item"><div class="grow stack" style="gap:2px"><span style="font-weight:600">${esc(S.me.display_name)}</span><span class="small muted">${esc(S.me.email)} · ${esc(TZ)}</span></div><button class="btn text" data-act="signout">Sign out</button></div>
+    </section>
+  </main>${nav('friends')}`;
+}
+
+function renderFriend() {
+  const f = S.friend;
+  if (!f) { app.innerHTML = `<main class="page"><div class="empty">You're not connected to this person.</div><a href="#/friends">Back</a></main>${nav('friends')}`; return; }
+  const today = localDate(f.tz);
+  const yesterday = addDays(today, -1);
+  const missedY = f.habits.filter((h) => habitStart(h, f.tz) <= yesterday && !(f.checks.get(h.id)?.has(yesterday)));
+  const h = f.habits.find((x) => x.id === S.friendHabit) || f.habits[0];
+  const month = S.calMonth || today.slice(0, 7);
+  let banner = '';
+  if (missedY.length) {
+    const names = missedY.map((m) => m.name);
+    const first = f.checks.get(missedY[0].id) ?? new Set();
+    let streak = 0; for (let d = addDays(yesterday, -1); first.has(d); d = addDays(d, -1)) streak++;
+    banner = `<div class="banner" role="status">${ICON.alert}<div><strong>Missed ${esc(names.length === 1 ? names[0] : names.length + ' habits')} yesterday</strong><span class="small">${pretty(yesterday, { weekday: 'long', month: 'short', day: 'numeric' })}${names.length === 1 && streak > 0 ? ` · ${streak}-day streak reset` : names.length > 1 ? ' · ' + esc(names.join(', ')) : ''}</span></div></div>`;
+  }
+  app.innerHTML = `<main class="page" style="gap:16px">
+    <div class="topbar"><a class="iconbtn" href="#/friends" aria-label="Back">${ICON.back}</a><div class="avatar orange">${initial(f.name)}</div>
+      <div class="stack" style="gap:2px"><h1 style="font-size:22px;letter-spacing:0">${esc(f.name)}</h1><span class="small muted" style="font-size:12px">You're their accountability partner</span></div></div>
+    ${banner}
+    ${h ? `<div class="chips" role="group" aria-label="Habit">${f.habits.map((x) => `<button class="chip ${x.id === h.id ? 'on' : ''}" data-act="friendHabit" data-id="${x.id}" aria-pressed="${x.id === h.id}">${esc(x.name)}</button>`).join('')}</div>
+    ${calendar({ title: pretty(month + '-01', { month: 'long', year: 'numeric' }), label: h.name, month, today, start: habitStart(h, f.tz), done: f.checks.get(h.id) ?? new Set(), navigable: true })}
+    ${stats(f.checks.get(h.id) ?? new Set(), today, habitStart(h, f.tz))}` : `<div class="empty">${esc(f.name)} hasn't shared any habits with you yet.</div>`}
+    <button class="btn primary" data-act="nudge" data-id="${f.id}">${ICON.send}Send ${esc(f.name)} a nudge</button>
+  </main>${nav('friends')}`;
+}
+
+function renderPartners() {
+  const w = S.watchers[0];
+  const hour = w?.alert_hour ?? 9;
+  const alertsOn = w ? w.alerts_enabled : true;
+  const link = location.origin + location.pathname;
+  app.innerHTML = `<main class="page noNav">
+    <div class="topbar"><a class="iconbtn" href="#/today" aria-label="Back">${ICON.back}</a><h1 style="font-size:24px;letter-spacing:0">${S.watchers.length ? 'Your partners' : 'Add a partner'}</h1></div>
+    <p style="margin:0;font-size:15px;line-height:1.45;color:var(--soft)">They'll see your check-ins and streaks, and get an email when you miss a day. They can't change anything.</p>
+    ${S.watchers.map((p) => `<div class="list-item"><div class="avatar">${initial(p.partner?.display_name || p.partner_email)}</div><div class="grow stack" style="gap:2px"><span style="font-weight:600">${esc(p.partner?.display_name || p.partner_email)}</span><span class="small muted">${p.partner_id ? 'Connected' : 'Waiting for them to sign up'}</span></div><button class="btn text" data-act="removePartner" data-id="${p.id}" style="color:#A3261B">Remove</button></div>`).join('')}
+    <form id="invite" class="stack" style="gap:14px">
+      <label class="field">${S.watchers.length ? 'Add another friend' : "Friend's email"}<input name="email" type="email" autocomplete="off" required placeholder="friend@example.com"></label>
+      <button class="btn primary" type="submit">Add partner</button>
+    </form>
+    <fieldset style="margin:0;padding:0;border:none" class="stack">
+      <legend style="font-size:13px;font-weight:600;margin-bottom:8px">Habits they can see</legend>
+      ${S.habits.length ? S.habits.map((h) => `<label class="check"><input type="checkbox" data-act="share" data-id="${h.id}" ${h.shared ? 'checked' : ''}>${esc(h.name)}</label>`).join('') : '<div class="small muted">Add habits on the Today tab first.</div>'}
+    </fieldset>
+    <div class="card stack" style="gap:12px">
+      <div class="row"><div class="grow stack" style="gap:3px"><span style="font-size:15px;font-weight:600">Email them when I miss</span><span class="small muted">One email per missed day</span></div>
+        <button class="switch" role="switch" aria-checked="${alertsOn}" aria-label="Email them when I miss" data-act="alerts"><span></span></button></div>
+      <div class="between" style="align-items:center;border-top:1px solid var(--panel);padding-top:12px">
+        <label for="hour" style="font-size:14px;color:var(--soft)">Send alerts at</label>
+        <select id="hour" data-act="hour">${[0, 6, 7, 8, 9, 10, 12, 18, 21].map((x) => `<option value="${x}" ${x === hour ? 'selected' : ''}>${x === 0 ? 'Midnight' : hourLabel(x) + ' next day'}</option>`).join('')}</select>
+      </div>
+    </div>
+    <div class="card stack" style="gap:8px">
+      <span style="font-size:14px;font-weight:600">Then send them this link</span>
+      <span class="small muted" style="line-height:1.45">They sign up with the email you entered above and you're connected automatically.</span>
+      <button class="btn ghost" data-act="copy" data-link="${esc(link)}">${ICON.link}Copy invite link</button>
+    </div>
+  </main>`;
+  document.getElementById('invite').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = String(new FormData(e.target).get('email')).trim().toLowerCase();
+    const on = app.querySelector('[data-act=alerts]').getAttribute('aria-checked') === 'true';
+    const at = Number(app.querySelector('#hour').value);
+    const { error } = await sb.from('partnerships').insert({ partner_email: email, alerts_enabled: on, alert_hour: at });
+    if (error) return toast(error.code === '23505' ? 'Already added' : error.message);
+    toast('Partner added. Now send them the link.');
+    await refresh();
+  };
+}
+
+// ---------- routing ----------
+function route() {
+  const [, page, id] = (location.hash || '#/today').split('/');
+  return { page: page || 'today', id };
+}
+let lastRoute = '';
+async function render() {
+  if (!S.session) return renderAuth();
+  const r = route();
+  const key = r.page + '/' + (r.id || '');
+  if (key !== lastRoute) { S.calMonth = null; lastRoute = key; }
+  if (r.page === 'history') return renderHistory();
+  if (r.page === 'friends') return renderFriends();
+  if (r.page === 'partners') return renderPartners();
+  if (r.page === 'friend') {
+    if (!S.friend || S.friend.id !== r.id) { S.friendHabit = null; S.friend = await loadFriend(r.id).catch((e) => { toast(e.message); return null; }); }
+    return renderFriend();
+  }
+  return renderToday();
+}
+async function refresh() {
+  try { await loadMine(); } catch (e) { toast(e.message || 'Something went wrong'); }
+  if (route().page === 'friend' && S.friend) S.friend = await loadFriend(S.friend.id).catch(() => S.friend);
+  await render();
+}
+
+// ---------- actions ----------
+app.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
+  const act = el.dataset.act, id = el.dataset.id;
+  if (act === 'authmode') { e.preventDefault(); return renderAuth(el.dataset.mode); }
+  if (act === 'toggle') {
+    el.disabled = true;
+    const today = localDate();
+    const done = doneSet(id);
+    const res = done.has(today)
+      ? await sb.from('checkins').delete().eq('habit_id', id).eq('day', today)
+      : await sb.from('checkins').insert({ habit_id: id, day: today });
+    if (res.error) toast(res.error.message);
+    return refresh();
+  }
+  if (act === 'cal') { S.calMonth = el.dataset.month; return render(); }
+  if (act === 'histHabit') { S.historyHabit = id; return render(); }
+  if (act === 'friendHabit') { S.friendHabit = id; return render(); }
+  if (act === 'seen') { await sb.from('nudges').update({ seen: true }).eq('to_id', S.session.user.id).eq('seen', false); return refresh(); }
+  if (act === 'nudge') {
+    el.disabled = true;
+    const { error } = await sb.from('nudges').insert({ to_id: id });
+    toast(error ? error.message : `Nudge sent. ${S.friend?.name || 'They'}'ll see it next time they open Showup.`);
+    el.disabled = false; return;
+  }
+  if (act === 'archive') {
+    if (!confirm('Remove this habit? Its history will be hidden.')) return;
+    await sb.from('habits').update({ archived: true }).eq('id', id); S.historyHabit = null; return refresh();
+  }
+  if (act === 'removePartner') {
+    if (!confirm('Remove this partner? They will no longer see your habits.')) return;
+    await sb.from('partnerships').delete().eq('id', id); return refresh();
+  }
+  if (act === 'alerts') {
+    const on = el.getAttribute('aria-checked') !== 'true';
+    el.setAttribute('aria-checked', String(on));
+    if (S.watchers.length) { await sb.from('partnerships').update({ alerts_enabled: on }).eq('owner_id', S.session.user.id); return refresh(); }
+    return;
+  }
+  if (act === 'copy') {
+    try { await navigator.clipboard.writeText(el.dataset.link); toast('Link copied'); }
+    catch { prompt('Copy this link:', el.dataset.link); }
+    return;
+  }
+  if (act === 'signout') { await sb.auth.signOut(); return; }
+});
+
+app.addEventListener('change', async (e) => {
+  const el = e.target;
+  if (el.dataset.act === 'share') {
+    const { error } = await sb.from('habits').update({ shared: el.checked }).eq('id', el.dataset.id);
+    if (error) toast(error.message);
+    return refresh();
+  }
+  if (el.dataset.act === 'hour') {
+    if (S.watchers.length) { await sb.from('partnerships').update({ alert_hour: Number(el.value) }).eq('owner_id', S.session.user.id); return refresh(); }
+  }
+});
+
+window.addEventListener('hashchange', render);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.session) refresh(); });
+
+sb.auth.onAuthStateChange((event, session) => {
+  const had = !!S.session;
+  S.session = session;
+  if (!session) { S.me = null; S.friend = null; return renderAuth(); }
+  if (!had || event === 'SIGNED_IN') setTimeout(refresh, 0);
+});
