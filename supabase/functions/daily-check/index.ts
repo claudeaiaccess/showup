@@ -119,7 +119,7 @@ Deno.serve(async (req) => {
 
       const since = addDays(yesterday, -90);
       const [{ data: checks }, { data: already }] = await Promise.all([
-        db.from("checkins").select("habit_id, day").in("habit_id", ids).gte("day", since),
+        db.from("checkins").select("habit_id, day").in("habit_id", ids).eq("status", "done").gte("day", since),
         db.from("alerts_sent").select("habit_id").eq("partnership_id", link.id).eq("day", yesterday),
       ]);
       const done = new Set((checks ?? []).map((c) => `${c.habit_id}|${c.day}`));

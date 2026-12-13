@@ -88,3 +88,19 @@ nav.tabs a.on { color: var(--ink); font-weight: 600; }
 .addrow input { flex: 1; }
 .addrow .btn { height: 48px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.btn.missed { background: var(--miss-bg); border-color: var(--miss); color: var(--miss-ink); }
+.fab { position: fixed; right: max(20px, calc(50vw - 220px)); bottom: calc(88px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 50%; border: none; background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(22, 24, 29, .25); z-index: 5; }
+@keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.sheetwrap { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.scrim { position: absolute; inset: 0; border: none; padding: 0; background: rgba(22, 24, 29, .45); animation: fadeIn .2s ease-out; cursor: default; }
+.sheet { position: relative; width: 100%; max-width: 480px; background: #fff; border-radius: 24px 24px 0 0; padding: 10px 20px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; animation: sheetUp .28s cubic-bezier(.2, .8, .2, 1); }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: var(--chip); align-self: center; margin-bottom: 4px; }
+.choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pick { min-height: 96px; padding: 14px; border-radius: 14px; border: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px; text-align: left; }
+.pick b { font-size: 16px; }
+.pick span { font-size: 13px; }
+.pick.done { background: var(--done); color: #fff; }
+.pick.done span { color: #D5EEE4; }
+.pick.missed { background: var(--miss-bg); color: var(--miss-ink); border: 2px solid var(--miss); }
+@media (prefers-reduced-motion: reduce) { .sheet, .scrim { animation: none; } }
