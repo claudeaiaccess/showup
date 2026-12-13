@@ -644,7 +644,17 @@ async function render() {
   return renderToday();
 }
 async function refresh() {
-  try { await loadMine(); } catch (e) { toast(e.message || 'Something went wrong'); }
+  try { await loadMine(); } catch (e) {
+    if (!S.me) { // never leave a signed-in person on a blank loading screen
+      app.innerHTML = `<main class="page noNav" style="justify-content:center;text-align:center">
+        <h1 style="font-size:26px">We couldn't load your account</h1>
+        <p class="muted" style="margin:0;line-height:1.5">You're signed in, but your habits didn't load. Try again in a moment.</p>
+        <button class="btn primary" data-act="retry">Try again</button>
+        <button class="btn text" data-act="signout" style="align-self:center">Sign out</button></main>`;
+      return;
+    }
+    toast(e.message || 'Something went wrong');
+  }
   if (route().page === 'friend' && S.friend) S.friend = await loadFriend(S.friend.id).catch(() => S.friend);
   await render();
 }
@@ -655,6 +665,7 @@ app.addEventListener('click', async (e) => {
   if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const act = el.dataset.act, id = el.dataset.id;
   if (act === 'google') return googleSignIn();
+  if (act === 'retry') { app.innerHTML = '<div class="loading">Loading…</div>'; return refresh(); }
   if (act === 'authBack') { Object.assign(AUTH, { step: 'email', attempt: null, error: '' }); return render(); }
   if (act === 'sheet') { S.sheet = { type: 'check', id }; return render(); }
   if (act === 'newHabit') { location.hash = '#/new'; return; }
