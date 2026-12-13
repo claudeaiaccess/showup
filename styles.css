@@ -97,10 +97,7 @@ nav.tabs a.on { color: var(--ink); font-weight: 600; }
 .sheet { position: relative; width: 100%; max-width: 480px; background: #fff; border-radius: 24px 24px 0 0; padding: 10px 20px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; animation: sheetUp .28s cubic-bezier(.2, .8, .2, 1); }
 .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--chip); align-self: center; margin-bottom: 4px; }
 .choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.pick { min-height: 96px; padding: 14px; border-radius: 14px; border: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px; text-align: left; }
-.pick b { font-size: 16px; }
-.pick span { font-size: 13px; }
+.pick { min-height: 60px; padding: 0 14px; border-radius: 14px; border: none; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600; }
 .pick.done { background: var(--done); color: #fff; }
-.pick.done span { color: #D5EEE4; }
 .pick.missed { background: var(--miss-bg); color: var(--miss-ink); border: 2px solid var(--miss); }
 @media (prefers-reduced-motion: reduce) { .sheet, .scrim { animation: none; } }

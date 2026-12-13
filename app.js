@@ -267,14 +267,11 @@ function renderSheet() {
     const h = S.habits.find((x) => x.id === sh.id);
     if (!h) return '';
     const isSet = doneSet(h.id).has(today) || missSet(h.id).has(today);
-    const alerted = h.shared && S.watchers.some((w) => w.alerts_enabled);
-    const who = S.watchers.find((w) => w.alerts_enabled);
-    const whoName = who ? (who.partner?.display_name || who.partner_email) : '';
     body = `<div class="stack" style="gap:2px"><h2 id="sheetTitle" class="display" style="font-size:22px;font-weight:700">${esc(h.name)}</h2>
         <span class="small muted">How did today go? · ${pretty(today, { weekday: 'long', month: 'short', day: 'numeric' })}</span></div>
       <div class="choice">
-        <button class="pick done" data-act="mark" data-id="${h.id}" data-status="done">${ICON.check}<b>Done</b><span>Keeps your streak</span></button>
-        <button class="pick missed" data-act="mark" data-id="${h.id}" data-status="missed">${ICON.x}<b>Missed</b><span>${alerted ? esc(whoName) + ' gets emailed' : 'Logged as missed'}</span></button>
+        <button class="pick done" data-act="mark" data-id="${h.id}" data-status="done">${ICON.check}Done</button>
+        <button class="pick missed" data-act="mark" data-id="${h.id}" data-status="missed">${ICON.x}Missed</button>
       </div>
       ${isSet ? `<button class="btn text" data-act="mark" data-id="${h.id}" data-status="clear" style="color:var(--soft);align-self:center">Clear today's check-in</button>` : ''}`;
   } else if (sh.type === 'add') {
