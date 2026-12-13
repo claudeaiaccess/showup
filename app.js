@@ -3,6 +3,11 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 const SUPABASE_URL = 'https://vxnugwushtcuyqgxxqis.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_jgZ5VbpaUzOpASJ2BmQejw_Wpqb2zCV'; // publishable: safe in the browser
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+const GOOGLE_ICON = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+// Show the Google button only once Google sign-in is switched on in Supabase.
+let googleEnabled = false;
+const googleCheck = fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } })
+  .then((r) => r.json()).then((j) => { googleEnabled = !!j?.external?.google; }).catch(() => {});
 
 const app = document.getElementById('app');
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -162,11 +167,14 @@ function stats(done, today, start) {
 const habitStart = (h, tz = TZ) => localDate(tz, new Date(h.created_at));
 
 function renderAuth(mode = 'in', error = '') {
+  if (!renderAuth.waited) { renderAuth.waited = true; googleCheck.then(() => { if (!S.session) renderAuth(mode, error); }); }
   const up = mode === 'up';
   app.innerHTML = `<main class="page noNav" style="justify-content:center">
     <div class="stack" style="gap:6px"><span class="display" style="font-size:18px;font-weight:700">Showup</span>
       <h1>${up ? 'Create your account' : 'Welcome back'}</h1>
       <p class="muted" style="margin:0;line-height:1.45">Track your habits, and let a friend see when you show up — and when you don't.</p></div>
+    ${googleEnabled ? `<button class="btn ghost" data-act="google" style="height:52px;font-size:16px;background:#fff">${GOOGLE_ICON}Continue with Google</button>
+    <div class="row small muted" style="gap:10px" aria-hidden="true"><span style="flex:1;height:1px;background:var(--line)"></span>or with email<span style="flex:1;height:1px;background:var(--line)"></span></div>` : ''}
     <form id="auth" class="stack" style="gap:14px">
       ${up ? '<label class="field">Your first name<input name="name" type="text" autocomplete="given-name" required maxlength="40"></label>' : ''}
       <label class="field">Email<input name="email" type="email" autocomplete="email" required></label>
@@ -447,6 +455,12 @@ app.addEventListener('click', async (e) => {
   if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const act = el.dataset.act, id = el.dataset.id;
   if (act === 'authmode') { e.preventDefault(); return renderAuth(el.dataset.mode); }
+  if (act === 'google') {
+    el.disabled = true;
+    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+    if (error) { el.disabled = false; toast(error.message); }
+    return;
+  }
   if (act === 'sheet') { S.sheet = { type: 'check', id }; return render(); }
   if (act === 'addSheet') { S.sheet = { type: 'add' }; return render(); }
   if (act === 'closeSheet') { S.sheet = null; return render(); }
