@@ -45,14 +45,33 @@ function toast(msg) {
 
 // ---------- habit math ----------
 // done: Set of 'YYYY-MM-DD' for one habit. start: first day the habit counts.
-function dayState(day, today, start, done, missed = new Set()) {
+function dayState(day, today, start, done, missed = new Set(), weekly = false) {
   if (done.has(day)) return 'done';
   if (missed.has(day)) return 'miss';
   if (day > today) return 'future';
   if (day === today) return 'today';
-  if (day < start) return 'before';
+  if (day < start || weekly) return 'before'; // weekly habits have rest days
   return 'miss';
 }
+const isWeekly = (h) => h && h.per_week != null;
+function weekCount(done, today) {
+  const mon = addDays(today, -dow(today));
+  let n = 0; for (let d = mon; d <= today; d = addDays(d, 1)) if (done.has(d)) n++;
+  return n;
+}
+function weeksOnTarget(done, today, perWeek, start) {
+  let hit = 0, total = 0;
+  for (let i = 1; i <= 8; i++) {
+    const mon = addDays(today, -dow(today) - 7 * i);
+    if (addDays(mon, 6) < start) break;
+    total++;
+    let n = 0; for (let k = 0; k < 7; k++) if (done.has(addDays(mon, k))) n++;
+    if (n >= perWeek) hit++;
+  }
+  return { hit, total };
+}
+const freqLabel = (h) => isWeekly(h) ? `${h.per_week}× a week` : 'Daily';
+const LOGO = '<svg width="32" height="32" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#16181D"/><path d="M150 266l70 70 142-160" fill="none" stroke="#3FB58A" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function streakOf(done, today) {
   let d = done.has(today) ? today : addDays(today, -1);
   let n = 0;
@@ -117,7 +136,7 @@ async function loadFriend(ownerId) {
   const tz = safeTz(link.owner?.timezone || 'UTC');
   const since = addDays(localDate(tz), -400);
   const [habits, checks] = await Promise.all([
-    sb.from('habits').select('id, name, created_at').eq('user_id', ownerId).order('created_at'),
+    sb.from('habits').select('id, name, created_at, per_week').eq('user_id', ownerId).order('created_at'),
     sb.from('checkins').select('habit_id, day, status').eq('user_id', ownerId).gte('day', since).limit(5000),
   ]);
   if (habits.error) throw habits.error;
@@ -132,13 +151,13 @@ function nav(active) {
   return `<nav class="tabs" aria-label="Main"><div class="in">${tab('#/today', 'today', ICON.today, 'Today')}${tab('#/history', 'history', ICON.cal, 'History')}${tab('#/friends', 'friends', ICON.people, 'Friends')}</div></nav>`;
 }
 
-function calendar({ title, label, month, today, start, done, missed, navigable }) {
+function calendar({ title, label, month, today, start, done, missed, navigable, weekly = false }) {
   const first = month + '-01';
   const lastDay = addDays(addDays(first, 32).slice(0, 8) + '01', -1);
   let cells = '';
   for (let i = 0; i < dow(first); i++) cells += '<div></div>';
   for (let d = first; d <= lastDay; d = addDays(d, 1)) {
-    const st = dayState(d, today, start, done, missed);
+    const st = dayState(d, today, start, done, missed, weekly);
     cells += `<div class="day ${st}" aria-label="${pretty(d, { month: 'short', day: 'numeric' })}: ${st === 'miss' ? 'missed' : st}">${Number(d.slice(8))}</div>`;
   }
   const prev = addDays(first, -1).slice(0, 7);
@@ -155,7 +174,16 @@ function calendar({ title, label, month, today, start, done, missed, navigable }
   </section>`;
 }
 
-function stats(done, today, start) {
+function stats(done, today, start, h) {
+  if (isWeekly(h)) {
+    const w = weeksOnTarget(done, today, h.per_week, start);
+    const month = [...done].filter((d) => d.slice(0, 7) === today.slice(0, 7)).length;
+    return `<div class="stats">
+    <div class="stat"><b>${weekCount(done, today)}/${h.per_week}</b><span>This week</span></div>
+    <div class="stat"><b>${w.total ? `${w.hit}/${w.total}` : '–'}</b><span>Weeks on target</span></div>
+    <div class="stat"><b>${month}</b><span>Days this month</span></div>
+  </div>`;
+  }
   const rate = monthRate(done, today, start);
   return `<div class="stats">
     <div class="stat"><b>${streakOf(done, today)}</b><span>Current streak</span></div>
@@ -167,14 +195,15 @@ function stats(done, today, start) {
 const habitStart = (h, tz = TZ) => localDate(tz, new Date(h.created_at));
 
 function renderAuth(mode = 'in', error = '') {
-  if (!renderAuth.waited) { renderAuth.waited = true; googleCheck.then(() => { if (!S.session) renderAuth(mode, error); }); }
+  if (!renderAuth.waited) { renderAuth.waited = true; googleCheck.then(() => { const pg = route().page; if (!S.session && (pg === 'login' || pg === 'signup')) renderAuth(mode, error); }); }
   const up = mode === 'up';
   app.innerHTML = `<main class="page noNav" style="justify-content:center">
-    <div class="stack" style="gap:6px"><span class="display" style="font-size:18px;font-weight:700">Showup</span>
-      <h1>${up ? 'Create your account' : 'Welcome back'}</h1>
-      <p class="muted" style="margin:0;line-height:1.45">Track your habits, and let a friend see when you show up — and when you don't.</p></div>
+    <a href="#/" class="iconbtn" aria-label="Back to home" style="position:absolute;top:16px;left:12px">${ICON.back}</a>
+    <div class="stack" style="gap:10px;align-items:center;text-align:center;margin-bottom:8px"><span style="transform:scale(1.75);margin-bottom:14px">${LOGO}</span>
+      <h1>${up ? 'Create your account' : 'Showup'}</h1>
+      <p class="muted" style="margin:0;line-height:1.45">Build streaks with a friend keeping you honest.</p></div>
     ${googleEnabled ? `<button class="btn ghost" data-act="google" style="height:52px;font-size:16px;background:#fff">${GOOGLE_ICON}Continue with Google</button>
-    <div class="row small muted" style="gap:10px" aria-hidden="true"><span style="flex:1;height:1px;background:var(--line)"></span>or with email<span style="flex:1;height:1px;background:var(--line)"></span></div>` : ''}
+    <div class="row small muted" style="gap:10px" aria-hidden="true"><span style="flex:1;height:1px;background:var(--line)"></span>or<span style="flex:1;height:1px;background:var(--line)"></span></div>` : ''}
     <form id="auth" class="stack" style="gap:14px">
       ${up ? '<label class="field">Your first name<input name="name" type="text" autocomplete="given-name" required maxlength="40"></label>' : ''}
       <label class="field">Email<input name="email" type="email" autocomplete="email" required></label>
@@ -182,7 +211,7 @@ function renderAuth(mode = 'in', error = '') {
       ${error ? `<p class="err" role="alert" style="margin:0">${esc(error)}</p>` : ''}
       <button class="btn primary" type="submit">${up ? 'Create account' : 'Sign in'}</button>
     </form>
-    <p style="margin:0;text-align:center;font-size:14px">${up ? 'Have an account?' : 'New here?'} <button class="btn text" data-act="authmode" data-mode="${up ? 'in' : 'up'}">${up ? 'Sign in' : 'Create an account'}</button></p>
+    <p style="margin:0;text-align:center;font-size:14px">${up ? 'Have an account?' : 'New here?'} <a class="btn text" href="${up ? '#/login' : '#/signup'}">${up ? 'Sign in' : 'Create an account'}</a></p>
   </main>`;
   document.getElementById('auth').onsubmit = async (e) => {
     e.preventDefault();
@@ -202,12 +231,13 @@ function renderToday() {
   const today = localDate();
   const habits = S.habits;
   const doneCount = habits.filter((h) => doneSet(h.id).has(today)).length;
-  const withStreaks = habits.map((h) => ({ h, s: streakOf(doneSet(h.id), today) }));
+  const daily = habits.filter((h) => !isWeekly(h));
+  const withStreaks = (daily.length ? daily : habits).map((h) => ({ h, s: streakOf(doneSet(h.id), today) }));
   const top = withStreaks.sort((a, b) => b.s - a.s)[0];
   const monday = addDays(today, -dow(today));
   const week = top ? HEADS.map((lab, i) => {
     const d = addDays(monday, i);
-    const st = dayState(d, today, habitStart(top.h), doneSet(top.h.id), missSet(top.h.id));
+    const st = dayState(d, today, habitStart(top.h), doneSet(top.h.id), missSet(top.h.id), isWeekly(top.h));
     const inner = st === 'done' ? `<span style="color:#0E3B2B">${ICON.check}</span>` : st === 'miss' ? `<span style="color:var(--flame)">${ICON.x}</span>` : '';
     return `<div class="d">${lab}<div class="cell ${st === 'before' ? 'future' : st}" aria-label="${pretty(d, { weekday: 'long' })}: ${st === 'miss' ? 'missed' : st}">${inner}</div></div>`;
   }).join('') : '';
@@ -220,7 +250,8 @@ function renderToday() {
     ${nudge ? `<div class="banner info" role="status">${ICON.send}<div class="grow"><strong>${esc(nudge.from?.display_name || 'Your partner')} sent you a nudge</strong><span class="small">${S.nudges.length > 1 ? `${S.nudges.length} nudges waiting. ` : ''}Time to show up.</span></div><button class="btn text" data-act="seen">Got it</button></div>` : ''}
     <div class="between">
       <div class="stack" style="gap:4px"><span class="small muted" style="font-weight:500">${pretty(today, { weekday: 'long', month: 'short', day: 'numeric' })}</span><h1>Today</h1></div>
-      ${habits.length ? `<span class="small muted" style="font-weight:600">${doneCount} of ${habits.length} done</span>` : ''}
+      <div class="row" style="gap:12px">${habits.length ? `<span class="small muted" style="font-weight:600">${doneCount} of ${habits.length} done</span>` : ''}
+        <a href="#/settings" class="avatar" aria-label="Settings" style="text-decoration:none;background:var(--ink)">${initial(S.me.display_name)}</a></div>
     </div>
     ${top ? `<section class="dark" aria-label="Streak">
       <div class="between" style="align-items:flex-start">
@@ -232,16 +263,18 @@ function renderToday() {
     </section>` : ''}
     <section class="stack" aria-label="Your habits">
       <h2>Your habits</h2>
-      ${habits.length ? '' : '<div class="empty">Add the first habit you want to show up for.</div>'}
+      ${habits.length ? '' : '<div class="empty">Tap + to add the first habit you want to show up for.</div>'}
       ${habits.map((h) => {
         const done = doneSet(h.id);
         const isDone = done.has(today);
         const isMissed = missSet(h.id).has(today);
         const s = streakOf(done, today);
         const missedY = !done.has(addDays(today, -1)) && habitStart(h) <= addDays(today, -1);
-        const sub = isMissed ? 'Missed today' : s > 0 ? `${s}-day streak` : missedY ? 'Missed yesterday' : 'Start your streak today';
+        const sub = isWeekly(h)
+          ? (isMissed ? 'Missed today' : `${weekCount(done, today)} of ${h.per_week} this week`)
+          : isMissed ? 'Missed today' : s > 0 ? `${s}-day streak` : missedY ? 'Missed yesterday' : 'Start your streak today';
         const label = isDone ? ICON.check + 'Done' : isMissed ? ICON.x + 'Missed' : 'Check in';
-        return `<div class="habit"><div class="grow stack" style="gap:3px"><span class="name">${esc(h.name)}</span><span class="small muted">Daily · ${sub}${h.shared ? '' : ' · private'}</span></div>
+        return `<div class="habit"><div class="grow stack" style="gap:3px"><span class="name">${esc(h.name)}</span><span class="small muted">${freqLabel(h)} · ${sub}${h.shared ? '' : ' · private'}</span></div>
           <button class="btn ${isDone ? 'done' : isMissed ? 'missed' : ''}" data-act="sheet" data-id="${h.id}" aria-haspopup="dialog" ${isDone || isMissed ? `aria-label="${isDone ? 'Done' : 'Missed'}. Change check-in"` : ''}>${label}</button></div>`;
       }).join('')}
     </section>
@@ -253,7 +286,7 @@ function renderToday() {
       <a href="#/partners" style="font-size:14px;font-weight:600;padding:10px 4px">${watchers.length ? 'Manage' : 'Add'}</a>
     </div>
   </main>
-  <button class="fab" data-act="addSheet" aria-label="Add a habit" aria-haspopup="dialog"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="fab" data-act="newHabit" aria-label="Add a habit"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
   ${nav('today')}${renderSheet()}`;
   wireSheet();
 }
@@ -274,33 +307,141 @@ function renderSheet() {
         <button class="pick missed" data-act="mark" data-id="${h.id}" data-status="missed">${ICON.x}Missed</button>
       </div>
       ${isSet ? `<button class="btn text" data-act="mark" data-id="${h.id}" data-status="clear" style="color:var(--soft);align-self:center">Clear today's check-in</button>` : ''}`;
-  } else if (sh.type === 'add') {
-    body = `<h2 id="sheetTitle" class="display" style="font-size:22px;font-weight:700">New habit</h2>
-      <form id="addHabit" class="stack" style="gap:14px">
-        <label class="field">What's the habit?<input name="name" type="text" placeholder="e.g. Read 20 min" maxlength="60" required autofocus></label>
-        <label class="check" style="border:none;padding:0;min-height:44px"><input type="checkbox" name="shared" checked>Partners can see this habit</label>
-        <button class="btn primary" type="submit">Add habit</button>
-      </form>`;
   }
   return `<div class="sheetwrap"><button class="scrim" data-act="closeSheet" aria-label="Close"></button>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><div class="grab" aria-hidden="true"></div>${body}</div></div>`;
 }
 
-function wireSheet() {
-  const form = document.getElementById('addHabit');
-  if (!form) return;
-  form.querySelector('input[name=name]')?.focus();
+function wireSheet() {}
+
+// ---------- new habit ----------
+const NH = { freq: 'daily', perWeek: 5, share: true };
+function renderNewHabit() {
+  const partner = S.watchers[0];
+  const pname = partner ? (partner.partner?.display_name || partner.partner_email) : '';
+  const def = S.me.remind_enabled ? S.me.remind_hour : -1;
+  const hours = [6, 7, 8, 9, 12, 17, 18, 19, 20, 21, 22];
+  if (def >= 0 && !hours.includes(def)) hours.push(def);
+  hours.sort((a, b) => a - b);
+  app.innerHTML = `<main class="page noNav">
+    <div class="topbar"><a class="iconbtn" href="#/today" aria-label="Back">${ICON.back}</a><h1 style="font-size:24px;letter-spacing:0">New habit</h1></div>
+    <form id="newHabit" class="stack" style="gap:20px">
+      <label class="field">What's the habit?<input name="name" type="text" placeholder="e.g. Meditate 10 min" maxlength="60" required></label>
+      <fieldset style="margin:0;padding:0;border:none" class="stack">
+        <legend style="font-size:13px;font-weight:600;margin-bottom:8px">How often</legend>
+        <div class="chips">
+          <button type="button" class="chip ${NH.freq === 'daily' ? 'on' : ''}" data-act="freq" data-v="daily" aria-pressed="${NH.freq === 'daily'}">Every day</button>
+          <button type="button" class="chip ${NH.freq === 'weekly' ? 'on' : ''}" data-act="freq" data-v="weekly" aria-pressed="${NH.freq === 'weekly'}">Days a week</button>
+        </div>
+        ${NH.freq === 'weekly' ? `<div class="card row"><span class="grow" style="font-size:15px">Days per week</span>
+          <button type="button" class="btn" data-act="perWeek" data-d="-1" aria-label="Fewer days" style="width:44px;padding:0">−</button>
+          <span style="min-width:24px;text-align:center;font-size:18px;font-weight:700" aria-live="polite">${NH.perWeek}</span>
+          <button type="button" class="btn" data-act="perWeek" data-d="1" aria-label="More days" style="width:44px;padding:0">+</button></div>` : ''}
+      </fieldset>
+      <div class="card stack" style="gap:12px">
+        <div class="between" style="align-items:center"><label for="remind" style="font-size:15px">Remind me at</label>
+          <select id="remind" name="remind"><option value="-1" ${def < 0 ? 'selected' : ''}>No reminder</option>${hours.map((x) => `<option value="${x}" ${x === def ? 'selected' : ''}>${clock(x)}</option>`).join('')}</select></div>
+        <div class="row" style="border-top:1px solid var(--panel);padding-top:12px"><div class="grow stack" style="gap:3px"><span style="font-size:15px;font-weight:600">Share with ${esc(pname || 'your partner')}</span><span class="small muted">${pname ? 'They get an email if you miss' : 'Add a partner in Settings'}</span></div>
+          <button type="button" class="switch" role="switch" aria-checked="${NH.share}" aria-label="Share with partner" data-act="nhShare"><span></span></button></div>
+      </div>
+      <button class="btn primary" type="submit">Add habit</button>
+    </form>
+  </main>`;
+  const form = document.getElementById('newHabit');
   form.onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(form);
     const name = String(f.get('name')).trim();
     if (!name) return;
+    const rh = Number(f.get('remind'));
     form.querySelector('button[type=submit]').disabled = true;
-    const { error } = await sb.from('habits').insert({ name, shared: f.get('shared') === 'on' });
+    const { error } = await sb.from('habits').insert({ name, shared: NH.share, per_week: NH.freq === 'weekly' ? NH.perWeek : null, remind_hour: rh >= 0 ? rh : null });
     if (error) { form.querySelector('button[type=submit]').disabled = false; return toast(error.message); }
-    S.sheet = null;
+    Object.assign(NH, { freq: 'daily', perWeek: 5, share: true });
+    location.hash = '#/today';
     await refresh();
   };
+}
+const clock = (h) => h === 0 ? '12:00 AM' : h === 12 ? '12:00 PM' : h < 12 ? `${h}:00 AM` : `${h - 12}:00 PM`;
+
+// ---------- settings ----------
+function renderSettings() {
+  const p = S.watchers[0];
+  const pname = p ? (p.partner?.display_name || p.partner_email) : '';
+  const seen = S.habits.filter((h) => h.shared).length;
+  app.innerHTML = `<main class="page noNav">
+    <div class="topbar"><a class="iconbtn" href="#/today" aria-label="Back">${ICON.back}</a><h1 style="font-size:24px;letter-spacing:0">Settings</h1></div>
+    <form id="profile" class="list-item" style="gap:12px">
+      <div class="avatar" style="background:var(--ink)">${initial(S.me.display_name)}</div>
+      ${S.editName
+        ? `<label class="sr" for="dname">Your name</label><input id="dname" name="name" type="text" value="${esc(S.me.display_name)}" maxlength="40" required style="height:44px"><button class="btn" type="submit">Save</button>`
+        : `<div class="grow stack" style="gap:2px"><span style="font-weight:600">${esc(S.me.display_name)}</span><span class="small muted">${esc(S.me.email)}</span></div><button type="button" class="btn text" data-act="editName">Edit</button>`}
+    </form>
+    <section class="stack"><h2>Accountability partner</h2>
+      ${p ? `<div class="list-item"><div class="avatar">${initial(pname)}</div><div class="grow stack" style="gap:2px"><span style="font-weight:600">${esc(pname)}${S.watchers.length > 1 ? ` +${S.watchers.length - 1}` : ''}</span><span class="small muted">Sees ${seen} habit${seen === 1 ? '' : 's'} · ${p.alerts_enabled ? `emailed at ${hourLabel(p.alert_hour)}` : 'emails off'}</span></div><a href="#/partners" style="font-weight:600;padding:10px 4px">Manage</a></div>`
+        : `<a class="btn ghost" href="#/partners" style="text-decoration:none">Add a partner</a>`}
+    </section>
+    <section class="stack"><h2>Reminders</h2>
+      <div class="card stack" style="gap:12px">
+        <div class="row"><div class="grow stack" style="gap:3px"><span style="font-size:15px;font-weight:600">Remind me to check in</span><span class="small muted">Emails you if a habit isn't checked yet</span></div>
+          <button class="switch" role="switch" aria-checked="${S.me.remind_enabled}" aria-label="Remind me to check in" data-act="remindToggle"><span></span></button></div>
+        <div class="between" style="align-items:center;border-top:1px solid var(--panel);padding-top:12px"><label for="deftime" style="font-size:14px;color:var(--soft)">Default time</label>
+          <select id="deftime" data-act="defTime">${[6, 7, 8, 9, 12, 17, 18, 19, 20, 21, 22].map((x) => `<option value="${x}" ${x === S.me.remind_hour ? 'selected' : ''}>${clock(x)}</option>`).join('')}</select></div>
+      </div>
+      <span class="small muted">The default time is used for new habits. Each habit keeps its own reminder time.</span>
+    </section>
+    <section class="stack"><h2>Account</h2>
+      <div class="card stack" style="gap:4px;padding:6px 16px">
+        <button class="btn text" data-act="signout" style="justify-content:flex-start;color:var(--ink)">Sign out</button>
+        <button class="btn text" data-act="deleteAccount" style="justify-content:flex-start;color:#A3261B;border-top:1px solid var(--panel);border-radius:0">Delete account</button>
+      </div>
+    </section>
+  </main>`;
+  const form = document.getElementById('profile');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = String(new FormData(form).get('name') || '').trim();
+    if (!name) return;
+    const { error } = await sb.from('profiles').update({ display_name: name }).eq('id', S.session.user.id);
+    if (error) return toast(error.message);
+    S.editName = false; await refresh();
+  };
+  document.getElementById('dname')?.focus();
+}
+
+// ---------- landing ----------
+function renderLanding() {
+  const week = HEADS.map((_, i) => `<div style="height:28px;border-radius:8px;${i < 6 ? 'background:var(--done-light)' : 'border:2px dashed #fff'}"></div>`).join('');
+  app.innerHTML = `<div class="landing">
+  <header class="lwrap lhead"><div class="row" style="gap:10px">${LOGO}<span class="display" style="font-size:20px;font-weight:700">Showup</span></div>
+    <nav class="row" style="gap:8px"><a href="#/login" class="lnk">Log in</a><a href="#/signup" class="lbtn">Get started</a></nav></header>
+  <section class="lwrap lhero">
+    <div class="lcopy">
+      <h1 class="lh1">Show up.<br>Someone's watching.</h1>
+      <p class="lsub">Track your daily habits and share them with one friend. Check in each day. Miss one, and they'll get an email.</p>
+      <div class="row" style="gap:12px;flex-wrap:wrap"><a href="#/signup" class="lbtn big">Start tracking</a><a href="#how" class="lbtn ghost big">How it works</a></div>
+    </div>
+    <div class="lphone" aria-hidden="true">
+      <div class="dark" style="padding:18px;gap:14px"><span class="sub" style="font-size:12px">Longest active streak</span>
+        <div class="row" style="align-items:baseline;gap:8px"><span class="big" style="font-size:44px">12</span><span style="font-size:14px">days · Workout</span></div>
+        <div class="week">${week}</div></div>
+      <div class="lrow"><span class="grow" style="font-weight:600">Workout</span><span class="lpill done">Done</span></div>
+      <div class="lrow"><span class="grow" style="font-weight:600">Read 20 min</span><span class="lpill">Check in</span></div>
+      <div class="watch" style="padding:10px 12px;font-size:13px"><span class="avatar" style="width:28px;height:28px">J</span><span><strong>Jordan</strong> is watching</span></div>
+    </div>
+  </section>
+  <section id="how" class="lband"><div class="lwrap" style="padding-top:72px;padding-bottom:72px;display:flex;flex-direction:column;gap:36px">
+    <h2 class="lh2">How it works</h2>
+    <div class="lsteps">
+      <div class="stack"><span class="lnum">1</span><h3>Add your habits</h3><p>Workouts, reading, steps — whatever you want to do every day.</p></div>
+      <div class="stack"><span class="lnum">2</span><h3>Invite one friend</h3><p>They see your check-ins and streaks. You choose which habits they can see.</p></div>
+      <div class="stack"><span class="lnum">3</span><h3>Check in every day</h3><p>Tap Done or Missed. Skip a day and your friend gets an email the next morning.</p></div>
+    </div></div></section>
+  <section class="lwrap" style="padding-top:72px;padding-bottom:72px;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center">
+    <h2 class="lh2">It's easier with someone in your corner.</h2><a href="#/signup" class="lbtn big">Start tracking</a></section>
+  <footer class="lwrap lfoot"><span>Showup</span><span>Keep each other honest.</span></footer>
+  </div>`;
+  document.getElementById('how') && app.querySelector('a[href="#how"]').addEventListener('click', (e) => { e.preventDefault(); document.getElementById('how').scrollIntoView({ behavior: 'smooth' }); });
 }
 
 function hourLabel(h) { return h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} AM` : `${h - 12} PM`; }
@@ -318,8 +459,8 @@ function renderHistory() {
   app.innerHTML = `<main class="page">
     <h1>History</h1>
     <div class="chips" role="group" aria-label="Habit">${S.habits.map((x) => `<button class="chip ${x.id === h.id ? 'on' : ''}" data-act="histHabit" data-id="${x.id}" aria-pressed="${x.id === h.id}">${esc(x.name)}</button>`).join('')}</div>
-    ${calendar({ title: pretty(month + '-01', { month: 'long', year: 'numeric' }), label: h.name, month, today, start: habitStart(h), done, missed: missSet(h.id), navigable: true })}
-    ${stats(done, today, habitStart(h))}
+    ${calendar({ title: pretty(month + '-01', { month: 'long', year: 'numeric' }), label: h.name, month, today, start: habitStart(h), done, missed: missSet(h.id), navigable: true, weekly: isWeekly(h) })}
+    ${stats(done, today, habitStart(h), h)}
     <div class="card stack" style="gap:12px">
       <label class="check" style="border:none;padding:0;min-height:44px"><input type="checkbox" data-act="share" data-id="${h.id}" ${h.shared ? 'checked' : ''}>Partners can see this habit</label>
       <button class="btn ghost" data-act="archive" data-id="${h.id}" style="height:44px">Remove habit</button>
@@ -341,10 +482,6 @@ function renderFriends() {
       ${S.watchers.length ? S.watchers.map((w) => `<div class="list-item"><div class="avatar">${initial(w.partner?.display_name || w.partner_email)}</div><div class="grow stack" style="gap:2px"><span style="font-weight:600">${esc(w.partner?.display_name || w.partner_email)}</span><span class="small muted">${w.partner_id ? 'Connected' : 'Invite sent · waiting for them to sign up'}</span></div></div>`).join('') : ''}
       <a class="btn ghost" href="#/partners" style="text-decoration:none">Add a partner</a>
     </section>
-    <section class="stack" aria-label="Account">
-      <h2>Account</h2>
-      <div class="list-item"><div class="grow stack" style="gap:2px"><span style="font-weight:600">${esc(S.me.display_name)}</span><span class="small muted">${esc(S.me.email)} · ${esc(TZ)}</span></div><button class="btn text" data-act="signout">Sign out</button></div>
-    </section>
   </main>${nav('friends')}`;
 }
 
@@ -354,7 +491,7 @@ function renderFriend() {
   const today = localDate(f.tz);
   const yesterday = addDays(today, -1);
   const missedToday = f.habits.filter((h) => f.misses.get(h.id)?.has(today));
-  const missedY = f.habits.filter((h) => habitStart(h, f.tz) <= yesterday && !(f.checks.get(h.id)?.has(yesterday)));
+  const missedY = f.habits.filter((h) => !isWeekly(h) && habitStart(h, f.tz) <= yesterday && !(f.checks.get(h.id)?.has(yesterday)));
   const h = f.habits.find((x) => x.id === S.friendHabit) || f.habits[0];
   const month = S.calMonth || today.slice(0, 7);
   let banner = '';
@@ -371,8 +508,8 @@ function renderFriend() {
       <div class="stack" style="gap:2px"><h1 style="font-size:22px;letter-spacing:0">${esc(f.name)}</h1><span class="small muted" style="font-size:12px">You're their accountability partner</span></div></div>
     ${banner}
     ${h ? `<div class="chips" role="group" aria-label="Habit">${f.habits.map((x) => `<button class="chip ${x.id === h.id ? 'on' : ''}" data-act="friendHabit" data-id="${x.id}" aria-pressed="${x.id === h.id}">${esc(x.name)}</button>`).join('')}</div>
-    ${calendar({ title: pretty(month + '-01', { month: 'long', year: 'numeric' }), label: h.name, month, today, start: habitStart(h, f.tz), done: f.checks.get(h.id) ?? new Set(), missed: f.misses.get(h.id), navigable: true })}
-    ${stats(f.checks.get(h.id) ?? new Set(), today, habitStart(h, f.tz))}` : `<div class="empty">${esc(f.name)} hasn't shared any habits with you yet.</div>`}
+    ${calendar({ title: pretty(month + '-01', { month: 'long', year: 'numeric' }), label: h.name, month, today, start: habitStart(h, f.tz), done: f.checks.get(h.id) ?? new Set(), missed: f.misses.get(h.id), navigable: true, weekly: isWeekly(h) })}
+    ${stats(f.checks.get(h.id) ?? new Set(), today, habitStart(h, f.tz), h)}` : `<div class="empty">${esc(f.name)} hasn't shared any habits with you yet.</div>`}
     <button class="btn primary" data-act="nudge" data-id="${f.id}">${ICON.send}Send ${esc(f.name)} a nudge</button>
   </main>${nav('friends')}`;
 }
@@ -422,18 +559,28 @@ function renderPartners() {
 
 // ---------- routing ----------
 function route() {
-  const [, page, id] = (location.hash || '#/today').split('/');
-  return { page: page || 'today', id };
+  const h = location.hash;
+  if (!h || h === '#/' || h === '#') return { page: '' };
+  const [, page, id] = h.split('/');
+  return { page: page || '', id };
 }
 let lastRoute = '';
 async function render() {
-  if (!S.session) return renderAuth();
   const r = route();
+  if (!S.session) {
+    if (r.page === 'login') return renderAuth('in');
+    if (r.page === 'signup') return renderAuth('up');
+    return renderLanding();
+  }
+  if (r.page === 'login' || r.page === 'signup' || r.page === '') { history.replaceState(null, '', '#/today'); return render(); }
+  if (!S.me) return;
   const key = r.page + '/' + (r.id || '');
   if (key !== lastRoute) { S.calMonth = null; lastRoute = key; }
   if (r.page === 'history') return renderHistory();
   if (r.page === 'friends') return renderFriends();
   if (r.page === 'partners') return renderPartners();
+  if (r.page === 'settings') return renderSettings();
+  if (r.page === 'new') return renderNewHabit();
   if (r.page === 'friend') {
     if (!S.friend || S.friend.id !== r.id) { S.friendHabit = null; S.friend = await loadFriend(r.id).catch((e) => { toast(e.message); return null; }); }
     return renderFriend();
@@ -459,7 +606,22 @@ app.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'sheet') { S.sheet = { type: 'check', id }; return render(); }
-  if (act === 'addSheet') { S.sheet = { type: 'add' }; return render(); }
+  if (act === 'newHabit') { location.hash = '#/new'; return; }
+  if (act === 'freq') { NH.freq = el.dataset.v; return keepName(renderNewHabit); }
+  if (act === 'perWeek') { NH.perWeek = Math.min(6, Math.max(1, NH.perWeek + Number(el.dataset.d))); return keepName(renderNewHabit); }
+  if (act === 'nhShare') { NH.share = !NH.share; el.setAttribute('aria-checked', String(NH.share)); return; }
+  if (act === 'editName') { S.editName = true; return renderSettings(); }
+  if (act === 'remindToggle') {
+    const on = !S.me.remind_enabled; el.setAttribute('aria-checked', String(on));
+    await sb.from('profiles').update({ remind_enabled: on }).eq('id', S.session.user.id); return refresh();
+  }
+  if (act === 'deleteAccount') {
+    if (!confirm('Delete your account? Your habits, history and partners will be erased. This can\'t be undone.')) return;
+    el.disabled = true;
+    const { error } = await sb.functions.invoke('delete-account', { body: {} });
+    if (error) { el.disabled = false; return toast('Could not delete the account. Try again.'); }
+    await sb.auth.signOut(); location.hash = '#/'; return;
+  }
   if (act === 'closeSheet') { S.sheet = null; return render(); }
   if (act === 'mark') {
     app.querySelectorAll('[data-act=mark]').forEach((b) => { b.disabled = true; });
@@ -509,7 +671,7 @@ app.addEventListener('click', async (e) => {
     catch { prompt('Copy this link:', el.dataset.link); }
     return;
   }
-  if (act === 'signout') { await sb.auth.signOut(); return; }
+  if (act === 'signout') { await sb.auth.signOut(); location.hash = '#/'; return; }
 });
 
 app.addEventListener('change', async (e) => {
@@ -519,18 +681,26 @@ app.addEventListener('change', async (e) => {
     if (error) toast(error.message);
     return refresh();
   }
+  if (el.dataset.act === 'defTime') { await sb.from('profiles').update({ remind_hour: Number(el.value) }).eq('id', S.session.user.id); return refresh(); }
   if (el.dataset.act === 'hour') {
     if (S.watchers.length) { await sb.from('partnerships').update({ alert_hour: Number(el.value) }).eq('owner_id', S.session.user.id); return refresh(); }
   }
 });
 
-window.addEventListener('hashchange', () => { S.sheet = null; render(); });
+function keepName(fn) {
+  const v = app.querySelector('input[name=name]')?.value ?? '';
+  const sel = app.querySelector('#remind')?.value;
+  fn();
+  const inp = app.querySelector('input[name=name]'); if (inp) inp.value = v;
+  if (sel != null && app.querySelector('#remind')) app.querySelector('#remind').value = sel;
+}
+window.addEventListener('hashchange', () => { S.sheet = null; S.editName = false; if (location.hash !== '#how') render(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.session) refresh(); });
 
 sb.auth.onAuthStateChange((event, session) => {
   const had = !!S.session;
   S.session = session;
-  if (!session) { S.me = null; S.friend = null; return renderAuth(); }
+  if (!session) { S.me = null; S.friend = null; return render(); }
   if (!had || event === 'SIGNED_IN') setTimeout(refresh, 0);
 });
