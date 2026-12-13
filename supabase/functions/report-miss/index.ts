@@ -13,6 +13,17 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
+// Who is calling? Asks Postgres with the caller's own token, so Clerk and Supabase tokens both work.
+async function whoami(req: Request): Promise<string | null> {
+  const auth = req.headers.get("Authorization");
+  if (!auth) return null;
+  const asUser = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: auth } }, auth: { persistSession: false },
+  });
+  const { data, error } = await asUser.rpc("whoami");
+  return error ? null : (data as string | null);
+}
+
 async function secret(name: string): Promise<string> {
   const { data, error } = await db.rpc("app_secret", { secret_name: name });
   if (error || !data) throw new Error(`missing secret ${name}`);
@@ -60,10 +71,9 @@ async function sendEmail(key: string, to: string, subject: string, html: string)
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    const { data: auth } = await db.auth.getUser(token);
-    const user = auth?.user;
-    if (!user) return json({ error: "not signed in" }, 401);
+    const uid = await whoami(req);
+    if (!uid) return json({ error: "not signed in" }, 401);
+    const user = { id: uid };
     const { habit_id } = await req.json().catch(() => ({}));
     if (!habit_id) return json({ error: "habit_id required" }, 400);
 

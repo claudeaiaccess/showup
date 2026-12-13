@@ -2,12 +2,15 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 
 const SUPABASE_URL = 'https://vxnugwushtcuyqgxxqis.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_jgZ5VbpaUzOpASJ2BmQejw_Wpqb2zCV'; // publishable: safe in the browser
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
-const GOOGLE_ICON = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
-// Show the Google button only once Google sign-in is switched on in Supabase.
-let googleEnabled = false;
-const googleCheck = fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } })
-  .then((r) => r.json()).then((j) => { googleEnabled = !!j?.external?.google; }).catch(() => {});
+// Sign-in is handled by Clerk; Supabase accepts Clerk's session token (third-party auth).
+const Clerk = () => window.Clerk;
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  accessToken: async () => (await Clerk()?.session?.getToken()) ?? null,
+});
+const CLERK_LOOK = {
+  variables: { colorPrimary: '#16181D', colorText: '#16181D', colorBackground: '#FFFFFF', fontFamily: 'Inter, system-ui, sans-serif', borderRadius: '12px' },
+  elements: { cardBox: { boxShadow: 'none', border: '1px solid #E4E2DC', width: '100%' }, rootBox: { width: '100%' } },
+};
 
 const app = document.getElementById('app');
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -111,6 +114,11 @@ function splitChecks(rows) {
 
 async function loadMine() {
   const uid = S.session.user.id;
+  if (S.profileFor !== uid) {
+    const { error } = await sb.rpc('ensure_profile', { p_name: Clerk().user?.firstName ?? '', p_tz: TZ });
+    if (error) throw error;
+    S.profileFor = uid;
+  }
   const since = addDays(localDate(), -400);
   const [me, habits, checks, watchers, watching, nudges] = await Promise.all([
     sb.from('profiles').select('*').eq('id', uid).single(),
@@ -194,37 +202,26 @@ function stats(done, today, start, h) {
 
 const habitStart = (h, tz = TZ) => localDate(tz, new Date(h.created_at));
 
-function renderAuth(mode = 'in', error = '') {
-  if (!renderAuth.waited) { renderAuth.waited = true; googleCheck.then(() => { const pg = route().page; if (!S.session && (pg === 'login' || pg === 'signup')) renderAuth(mode, error); }); }
+let mounted = null; // the element Clerk's sign-in/up is mounted on
+function unmountClerk() {
+  if (!mounted) return;
+  try { mounted.mode === 'up' ? Clerk().unmountSignUp(mounted.el) : Clerk().unmountSignIn(mounted.el); } catch {}
+  mounted = null;
+}
+function renderAuth(mode = 'in') {
   const up = mode === 'up';
-  app.innerHTML = `<main class="page noNav" style="justify-content:center">
+  app.innerHTML = `<main class="page noNav" style="justify-content:center;gap:20px">
     <a href="#/" class="iconbtn" aria-label="Back to home" style="position:absolute;top:16px;left:12px">${ICON.back}</a>
-    <div class="stack" style="gap:10px;align-items:center;text-align:center;margin-bottom:8px"><span style="transform:scale(1.75);margin-bottom:14px">${LOGO}</span>
+    <div class="stack" style="gap:10px;align-items:center;text-align:center"><span style="transform:scale(1.75);margin-bottom:14px">${LOGO}</span>
       <h1>${up ? 'Create your account' : 'Showup'}</h1>
       <p class="muted" style="margin:0;line-height:1.45">Build streaks with a friend keeping you honest.</p></div>
-    ${googleEnabled ? `<button class="btn ghost" data-act="google" style="height:52px;font-size:16px;background:#fff">${GOOGLE_ICON}Continue with Google</button>
-    <div class="row small muted" style="gap:10px" aria-hidden="true"><span style="flex:1;height:1px;background:var(--line)"></span>or<span style="flex:1;height:1px;background:var(--line)"></span></div>` : ''}
-    <form id="auth" class="stack" style="gap:14px">
-      ${up ? '<label class="field">Your first name<input name="name" type="text" autocomplete="given-name" required maxlength="40"></label>' : ''}
-      <label class="field">Email<input name="email" type="email" autocomplete="email" required></label>
-      <label class="field">Password<input name="password" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" minlength="6" required></label>
-      ${error ? `<p class="err" role="alert" style="margin:0">${esc(error)}</p>` : ''}
-      <button class="btn primary" type="submit">${up ? 'Create account' : 'Sign in'}</button>
-    </form>
-    <p style="margin:0;text-align:center;font-size:14px">${up ? 'Have an account?' : 'New here?'} <a class="btn text" href="${up ? '#/login' : '#/signup'}">${up ? 'Sign in' : 'Create an account'}</a></p>
+    <div id="clerk-auth" style="display:flex;justify-content:center"></div>
   </main>`;
-  document.getElementById('auth').onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
-    const email = String(f.get('email')).trim().toLowerCase();
-    const password = String(f.get('password'));
-    const res = up
-      ? await sb.auth.signUp({ email, password, options: { data: { display_name: String(f.get('name')).trim(), timezone: TZ } } })
-      : await sb.auth.signInWithPassword({ email, password });
-    if (res.error) return renderAuth(mode, res.error.message);
-    if (up && !res.data.session) return renderAuth('in', 'Account created. Check your email to confirm it, then sign in.');
-  };
+  const el = document.getElementById('clerk-auth');
+  const opts = { appearance: CLERK_LOOK, routing: 'virtual', signInUrl: '#/login', signUpUrl: '#/signup', fallbackRedirectUrl: location.origin + location.pathname + '#/today' };
+  if (!Clerk()) { el.textContent = 'Sign-in is loading…'; return; }
+  up ? Clerk().mountSignUp(el, opts) : Clerk().mountSignIn(el, opts);
+  mounted = { el, mode };
 }
 
 function renderToday() {
@@ -567,6 +564,7 @@ function route() {
 let lastRoute = '';
 async function render() {
   const r = route();
+  if (!(r.page === 'login' || r.page === 'signup') || S.session) unmountClerk();
   if (!S.session) {
     if (r.page === 'login') return renderAuth('in');
     if (r.page === 'signup') return renderAuth('up');
@@ -598,13 +596,6 @@ app.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const act = el.dataset.act, id = el.dataset.id;
-  if (act === 'authmode') { e.preventDefault(); return renderAuth(el.dataset.mode); }
-  if (act === 'google') {
-    el.disabled = true;
-    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
-    if (error) { el.disabled = false; toast(error.message); }
-    return;
-  }
   if (act === 'sheet') { S.sheet = { type: 'check', id }; return render(); }
   if (act === 'newHabit') { location.hash = '#/new'; return; }
   if (act === 'freq') { NH.freq = el.dataset.v; return keepName(renderNewHabit); }
@@ -620,7 +611,8 @@ app.addEventListener('click', async (e) => {
     el.disabled = true;
     const { error } = await sb.functions.invoke('delete-account', { body: {} });
     if (error) { el.disabled = false; return toast('Could not delete the account. Try again.'); }
-    await sb.auth.signOut(); location.hash = '#/'; return;
+    await Clerk().user?.delete().catch(() => {});
+    await Clerk().signOut(); location.hash = '#/'; return;
   }
   if (act === 'closeSheet') { S.sheet = null; return render(); }
   if (act === 'mark') {
@@ -671,7 +663,7 @@ app.addEventListener('click', async (e) => {
     catch { prompt('Copy this link:', el.dataset.link); }
     return;
   }
-  if (act === 'signout') { await sb.auth.signOut(); location.hash = '#/'; return; }
+  if (act === 'signout') { await Clerk().signOut(); location.hash = '#/'; return; }
 });
 
 app.addEventListener('change', async (e) => {
@@ -698,9 +690,20 @@ window.addEventListener('hashchange', () => { S.sheet = null; S.editName = false
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.session) refresh(); });
 
-sb.auth.onAuthStateChange((event, session) => {
-  const had = !!S.session;
-  S.session = session;
-  if (!session) { S.me = null; S.friend = null; return render(); }
-  if (!had || event === 'SIGNED_IN') setTimeout(refresh, 0);
-});
+// ---------- start ----------
+function setUser(user) {
+  const had = S.session?.user.id;
+  S.session = user ? { user: { id: user.id } } : null;
+  if (!user) { S.me = null; S.friend = null; S.profileFor = null; return render(); }
+  if (had !== user.id) refresh();
+}
+(async () => {
+  try {
+    await Clerk().load({ ui: { ClerkUI: window.__internal_ClerkUICtor }, appearance: CLERK_LOOK });
+  } catch (e) {
+    app.innerHTML = '<div class="loading">Couldn\'t load sign-in. Check your connection and refresh.</div>';
+    return;
+  }
+  Clerk().addListener(({ user }) => { if ((user?.id ?? null) !== (S.session?.user.id ?? null)) setUser(user); });
+  setUser(Clerk().user);
+})();
