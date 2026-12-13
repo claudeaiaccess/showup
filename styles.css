@@ -128,3 +128,5 @@ nav.tabs a.on { color: var(--ink); font-weight: 600; }
 .lnum { width: 40px; height: 40px; border-radius: 12px; background: var(--ink); color: #fff; font-family: 'Space Grotesk', sans-serif; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .lfoot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 24px; padding-bottom: 24px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .page { position: relative; }
+.page.auth { gap: 16px; }
+.btn.google { height: 52px; width: 100%; border-radius: 14px; border: 1px solid var(--chip); background: #fff; font-size: 16px; gap: 10px; }
