@@ -465,11 +465,69 @@ function renderSettings() {
 }
 
 // ---------- landing ----------
+const LD = { freq: 'weekly', perWeek: 5, share: true, added: false, sees: { workout: true, read: true, walk: false }, sent: false, check: { workout: 'done', read: 'pending', walk: 'pending' } };
+const LTRIO = [['workout', 'Workout'], ['read', 'Read 20 min'], ['walk', '10k steps']];
+const NOTCH = '<div class="lnotch" aria-hidden="true"></div>';
+const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L19 7"/></svg>';
+const X_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const AV_J = '<span class="lav">J</span>';
+
+function demoAdd() {
+  const s = LD;
+  const freqs = [['daily', 'Every day'], ['weekly', 'Days a week']].map(([k, n]) =>
+    `<button class="lchip ${s.freq === k ? 'on' : ''}" aria-pressed="${s.freq === k}" data-ld="freq" data-v="${k}">${n}</button>`).join('');
+  return `${NOTCH}
+    <div class="row" style="gap:6px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="ltitle" style="font-size:20px">New habit</span></div>
+    <label for="demoHabit" class="llabel">What's the habit?</label>
+    <input id="demoHabit" class="linput" type="text" placeholder="e.g. Meditate 10 min">
+    <span class="llabel">How often</span>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${freqs}</div>
+    ${s.freq === 'weekly' ? `<div class="lbox row" style="gap:4px;padding:4px 4px 4px 10px"><span class="grow" style="font-size:13px">Days per week</span>
+      <button class="lstep" aria-label="Fewer days" data-ld="less">−</button><span class="lnum2">${s.perWeek}</span><button class="lstep" aria-label="More days" data-ld="more">+</button></div>` : ''}
+    <div class="lbox row" style="gap:10px;padding:10px 12px"><div class="grow stack" style="gap:2px;min-width:0"><span style="font-size:13px;font-weight:600">Share with Jordan</span><span style="font-size:12px;color:#5B5F66">They get an email if you miss</span></div>
+      <button class="lswitch ${s.share ? 'on' : ''}" role="switch" aria-checked="${s.share}" aria-label="Share with Jordan" data-ld="share"><span></span></button></div>
+    <div class="grow"></div>
+    ${s.added ? `<div role="status" class="lstatus"><span class="grow"><strong>Habit added</strong> to Today</span><button class="lundo" data-ld="unadd">Undo</button></div>`
+      : `<button class="lgo" data-ld="add">Add habit</button>`}`;
+}
+function demoInvite() {
+  const s = LD;
+  const list = LTRIO.map(([k, n]) => `<label class="lcheck"><input type="checkbox" ${s.sees[k] ? 'checked' : ''} data-ld="see" data-v="${k}">${n}</label>`).join('');
+  return `${NOTCH}<span class="ltitle">Add a partner</span>
+    <label for="demoEmail" class="llabel">Friend's email</label>
+    <input id="demoEmail" class="linput" type="email" value="jordan@example.com">
+    <span class="llabel">Habits they can see</span>${list}
+    <div class="grow"></div>
+    ${s.sent ? `<div role="status" class="lstatus">${AV_J}<span class="grow"><strong>Jordan</strong> is watching</span><button class="lundo" data-ld="unsend">Undo</button></div>`
+      : `<button class="lgo" data-ld="send">Send invite</button>`}`;
+}
+function demoCheck() {
+  const s = LD;
+  const rows = LTRIO.map(([k, n]) => {
+    const v = s.check[k];
+    const btn = v === 'done' ? `<button class="lcb done" data-ld="tap" data-v="${k}">${CHECK_SVG}Done</button>`
+      : v === 'missed' ? `<button class="lcb missed" data-ld="tap" data-v="${k}">${X_SVG}Missed</button>`
+      : `<button class="lcb" data-ld="tap" data-v="${k}">Check in</button>`;
+    return `<div class="lbox row" style="gap:8px;padding:8px 8px 8px 12px"><span class="grow" style="font-size:14px;font-weight:600">${n}</span>${btn}</div>`;
+  }).join('');
+  const done = LTRIO.filter(([k]) => s.check[k] === 'done').length;
+  const missed = LTRIO.some(([k]) => s.check[k] === 'missed');
+  return `${NOTCH}<div class="between" style="align-items:baseline;gap:8px"><span class="ltitle">Today</span><span style="font-size:12px;font-weight:600;color:#5B5F66">${done} of 3 done</span></div>
+    ${rows}<span style="font-size:12px;color:#5B5F66">Tap a button again to mark it missed.</span>
+    <div class="grow"></div>
+    ${missed ? `<div role="status" class="lstatus" style="padding:10px 12px">${AV_J}<span>Jordan gets an email at 9 AM tomorrow.</span></div>` : ''}`;
+}
+const DEMOS = { add: demoAdd, invite: demoInvite, check: demoCheck };
+function paintDemo(id) { const el = document.getElementById('ld-' + id); if (el) el.innerHTML = DEMOS[id](); }
+
 function renderLanding() {
-  const week = HEADS.map((_, i) => `<div style="height:28px;border-radius:8px;${i < 6 ? 'background:var(--done-light)' : 'border:2px dashed #fff'}"></div>`).join('');
-  app.innerHTML = `<div class="landing">
-  <header class="lwrap lhead"><div class="row" style="gap:10px">${LOGO}<span class="display" style="font-size:20px;font-weight:700">Showup</span></div>
-    <nav class="row" style="gap:8px"><a href="#/login" class="lnk">Log in</a><a href="#/signup" class="lbtn">Get started</a></nav></header>
+  const week = HEADS.map((_, i) => i < 6
+    ? `<div class="lday done">${CHECK_SVG.replace('currentColor', '#0E3B2B')}</div>` : '<div class="lday open"></div>').join('');
+  const step = (n, title, text, id) => `<div class="stack lstep-col"><span class="lnum">${n}</span><h3>${title}</h3><p>${text}</p>
+      <div class="lframe"><div class="lscreen" id="ld-${id}" data-demo="${id}"></div></div></div>`;
+  app.innerHTML = `<div class="landing"><div class="lmain">
+  <header class="lwrap lhead"><div class="row" style="gap:8px;flex-shrink:0">${LOGO}<span class="display" style="font-size:20px;font-weight:700;white-space:nowrap">Showup</span></div>
+    <nav class="row" style="gap:4px;flex-shrink:0"><a href="#/login" class="lnk">Log in</a><a href="#/signup" class="lbtn">Get started</a></nav></header>
   <section class="lwrap lhero">
     <div class="lcopy">
       <h1 class="lh1">Show up.<br>Someone's watching.</h1>
@@ -477,26 +535,52 @@ function renderLanding() {
       <div class="row" style="gap:12px;flex-wrap:wrap"><a href="#/signup" class="lbtn big">Start tracking</a><a href="#how" class="lbtn ghost big">How it works</a></div>
     </div>
     <div class="lphone" aria-hidden="true">
-      <div class="dark" style="padding:18px;gap:14px"><span class="sub" style="font-size:12px">Longest active streak</span>
-        <div class="row" style="align-items:baseline;gap:8px"><span class="big" style="font-size:44px">12</span><span style="font-size:14px">days · Workout</span></div>
-        <div class="week">${week}</div></div>
+      <div class="lstreak"><span style="font-size:12px;color:#B9BCC2">Longest active streak</span>
+        <div class="row" style="align-items:baseline;gap:8px"><span class="display" style="font-size:44px;font-weight:700;line-height:1">12</span><span style="font-size:14px">days · Workout</span></div>
+        <div class="lweek">${week}</div></div>
       <div class="lrow"><span class="grow" style="font-weight:600">Workout</span><span class="lpill done">Done</span></div>
       <div class="lrow"><span class="grow" style="font-weight:600">Read 20 min</span><span class="lpill">Check in</span></div>
-      <div class="watch" style="padding:10px 12px;font-size:13px"><span class="avatar" style="width:28px;height:28px">J</span><span><strong>Jordan</strong> is watching</span></div>
+      <div class="lwatch">${AV_J}<span><strong>Jordan</strong> is watching</span></div>
     </div>
   </section>
   <section id="how" class="lband"><div class="lwrap" style="padding-top:72px;padding-bottom:72px;display:flex;flex-direction:column;gap:36px">
-    <h2 class="lh2">How it works</h2>
+    <div class="stack" style="gap:8px"><h2 class="lh2">How it works</h2><p style="margin:0;font-size:16px;color:#B9BCC2">Tap the phones to try it.</p></div>
     <div class="lsteps">
-      <div class="stack"><span class="lnum">1</span><h3>Add your habits</h3><p>Workouts, reading, steps — whatever you want to do every day.</p></div>
-      <div class="stack"><span class="lnum">2</span><h3>Invite one friend</h3><p>They see your check-ins and streaks. You choose which habits they can see.</p></div>
-      <div class="stack"><span class="lnum">3</span><h3>Check in every day</h3><p>Tap Done or Missed. Skip a day and your friend gets an email the next morning.</p></div>
+      ${step(1, 'Add your habits', 'Workouts, reading, steps — whatever you want to do every day.', 'add')}
+      ${step(2, 'Invite one friend', 'They see your check-ins and streaks. You choose which habits they can see.', 'invite')}
+      ${step(3, 'Check in every day', 'Tap Done or Missed. Skip a day and your friend gets an email the next morning.', 'check')}
     </div></div></section>
-  <section class="lwrap" style="padding-top:72px;padding-bottom:72px;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center">
-    <h2 class="lh2">It's easier with someone in your corner.</h2><a href="#/signup" class="lbtn big">Start tracking</a></section>
+  <section class="lwrap" style="padding-top:72px;display:flex;flex-direction:column;align-items:center;text-align:center">
+    <h2 class="lh2 lend">It's easier with someone in your corner.</h2></section>
+  <div class="lfloat"><a href="#/signup">Start tracking<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
+  <div style="height:52px"></div>
+  </div>
   <footer class="lwrap lfoot"><span>Showup</span><span>Keep each other honest.</span></footer>
   </div>`;
-  document.getElementById('how') && app.querySelector('a[href="#how"]').addEventListener('click', (e) => { e.preventDefault(); document.getElementById('how').scrollIntoView({ behavior: 'smooth' }); });
+  Object.keys(DEMOS).forEach(paintDemo);
+  app.querySelector('a[href="#how"]').addEventListener('click', (e) => { e.preventDefault(); document.getElementById('how').scrollIntoView({ behavior: 'smooth' }); });
+  const act = (e) => {
+    const t = e.target.closest('[data-ld]'); if (!t) return;
+    const demo = t.closest('[data-demo]').dataset.demo, k = t.dataset.v, s = LD;
+    switch (t.dataset.ld) {
+      case 'freq': s.freq = k; break;
+      case 'less': s.perWeek = Math.max(1, s.perWeek - 1); break;
+      case 'more': s.perWeek = Math.min(6, s.perWeek + 1); break;
+      case 'share': s.share = !s.share; break;
+      case 'add': s.added = true; break;
+      case 'unadd': s.added = false; break;
+      case 'see': s.sees[k] = t.checked; return; // checkbox keeps its own state
+      case 'send': s.sent = true; break;
+      case 'unsend': s.sent = false; break;
+      case 'tap': s.check[k] = { pending: 'done', done: 'missed', missed: 'pending' }[s.check[k]]; break;
+      default: return;
+    }
+    const typed = document.getElementById('demoHabit')?.value;
+    paintDemo(demo);
+    if (typed && document.getElementById('demoHabit')) document.getElementById('demoHabit').value = typed;
+  };
+  app.querySelector('#how').addEventListener('click', act);
+  app.querySelector('#how').addEventListener('change', act);
 }
 
 function hourLabel(h) { return h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} AM` : `${h - 12} PM`; }
