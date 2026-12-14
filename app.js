@@ -447,7 +447,8 @@ function renderSettings() {
     </section>
     <section class="stack"><h2>Account</h2>
       <div class="card stack" style="gap:4px;padding:6px 16px">
-        <button class="btn text" data-act="signout" style="justify-content:flex-start;color:var(--ink)">Sign out</button>
+        <a class="btn text" href="#/" style="justify-content:flex-start;color:var(--ink);text-decoration:none">Showup home page</a>
+        <button class="btn text" data-act="signout" style="justify-content:flex-start;color:var(--ink);border-top:1px solid var(--panel);border-radius:0">Sign out</button>
         <button class="btn text" data-act="deleteAccount" style="justify-content:flex-start;color:#A3261B;border-top:1px solid var(--panel);border-radius:0">Delete account</button>
       </div>
     </section>
@@ -521,18 +522,19 @@ const DEMOS = { add: demoAdd, invite: demoInvite, check: demoCheck };
 function paintDemo(id) { const el = document.getElementById('ld-' + id); if (el) el.innerHTML = DEMOS[id](); }
 
 function renderLanding() {
+  const cta = S.session ? '#/today' : '#/signup';
   const week = HEADS.map((_, i) => i < 6
     ? `<div class="lday done">${CHECK_SVG.replace('currentColor', '#0E3B2B')}</div>` : '<div class="lday open"></div>').join('');
   const step = (n, title, text, id) => `<div class="stack lstep-col"><span class="lnum">${n}</span><h3>${title}</h3><p>${text}</p>
       <div class="lframe"><div class="lscreen" id="ld-${id}" data-demo="${id}"></div></div></div>`;
   app.innerHTML = `<div class="landing"><div class="lmain">
   <header class="lwrap lhead"><div class="row" style="gap:8px;flex-shrink:0">${LOGO}<span class="display" style="font-size:20px;font-weight:700;white-space:nowrap">Showup</span></div>
-    <nav class="row" style="gap:4px;flex-shrink:0"><a href="#/login" class="lnk">Log in</a><a href="#/signup" class="lbtn">Get started</a></nav></header>
+    <nav class="row" style="gap:4px;flex-shrink:0">${S.session ? '<a href="#/today" class="lbtn">Open app</a>' : '<a href="#/login" class="lnk">Log in</a><a href="#/signup" class="lbtn">Get started</a>'}</nav></header>
   <section class="lwrap lhero">
     <div class="lcopy">
       <h1 class="lh1">Show up.<br>Someone's watching.</h1>
       <p class="lsub">Track your daily habits and share them with one friend. Check in each day. Miss one, and they'll get an email.</p>
-      <div class="row" style="gap:12px;flex-wrap:wrap"><a href="#/signup" class="lbtn big">Start tracking</a><a href="#how" class="lbtn ghost big">How it works</a></div>
+      <div class="row" style="gap:12px;flex-wrap:wrap"><a href="${cta}" class="lbtn big">${S.session ? 'Open app' : 'Start tracking'}</a><a href="#how" class="lbtn ghost big">How it works</a></div>
     </div>
     <div class="lphone" aria-hidden="true">
       <div class="lstreak"><span style="font-size:12px;color:#B9BCC2">Longest active streak</span>
@@ -552,7 +554,7 @@ function renderLanding() {
     </div></div></section>
   <section class="lwrap" style="padding-top:72px;display:flex;flex-direction:column;align-items:center;text-align:center">
     <h2 class="lh2 lend">It's easier with someone in your corner.</h2></section>
-  <div class="lfloat"><a href="#/signup">Start tracking<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
+  <div class="lfloat"><a href="${cta}">${S.session ? 'Open app' : 'Start tracking'}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
   <div style="height:52px"></div>
   </div>
   <footer class="lwrap lfoot"><span>Showup</span><span>Keep each other honest.</span></footer>
@@ -707,12 +709,13 @@ let lastRoute = '';
 async function render() {
   const r = route();
   if (!(r.page === 'login' || r.page === 'signup') || S.session) unmountClerk();
+  if (r.page === '') return renderLanding(); // the home page stays the landing page, signed in or not
   if (!S.session) {
-    if (r.page === 'login') return renderAuth('in');
     if (r.page === 'signup') return renderAuth('up');
-    return renderLanding();
+    if (r.page !== 'login') history.replaceState(null, '', '#/login'); // app pages need an account
+    return renderAuth('in');
   }
-  if (r.page === 'login' || r.page === 'signup' || r.page === '') { history.replaceState(null, '', '#/today'); return render(); }
+  if (r.page === 'login' || r.page === 'signup') { history.replaceState(null, '', '#/today'); return render(); }
   if (!S.me) return;
   const key = r.page + '/' + (r.id || '');
   if (key !== lastRoute) { S.calMonth = null; lastRoute = key; }
